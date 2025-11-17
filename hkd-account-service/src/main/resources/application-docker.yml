@@ -67,6 +67,11 @@ hkd:
     strict-double-entry: true
     snapshot-cron: "0 0 2 * * ?"
 
+# gRPC服务端口
+grpc:
+  server:
+    port: 9002
+
 # 日志配置
 logging:
   level:
