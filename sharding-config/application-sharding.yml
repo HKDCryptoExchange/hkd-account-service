@@ -1,0 +1,123 @@
+# ShardingSphere分库分表配置（示例）
+# 注意：此配置仅供参考，需要根据实际环境调整
+
+spring:
+  shardingsphere:
+    # 数据源配置
+    datasource:
+      names: ds0,ds1,ds2,ds3
+
+      # 数据源0
+      ds0:
+        type: com.zaxxer.hikari.HikariDataSource
+        driver-class-name: org.postgresql.Driver
+        jdbc-url: jdbc:postgresql://localhost:5432/hkd_account_0
+        username: hkd_admin
+        password: hkd_dev_password_2024
+        hikari:
+          minimum-idle: 5
+          maximum-pool-size: 20
+
+      # 数据源1
+      ds1:
+        type: com.zaxxer.hikari.HikariDataSource
+        driver-class-name: org.postgresql.Driver
+        jdbc-url: jdbc:postgresql://localhost:5432/hkd_account_1
+        username: hkd_admin
+        password: hkd_dev_password_2024
+        hikari:
+          minimum-idle: 5
+          maximum-pool-size: 20
+
+      # 数据源2
+      ds2:
+        type: com.zaxxer.hikari.HikariDataSource
+        driver-class-name: org.postgresql.Driver
+        jdbc-url: jdbc:postgresql://localhost:5432/hkd_account_2
+        username: hkd_admin
+        password: hkd_dev_password_2024
+        hikari:
+          minimum-idle: 5
+          maximum-pool-size: 20
+
+      # 数据源3
+      ds3:
+        type: com.zaxxer.hikari.HikariDataSource
+        driver-class-name: org.postgresql.Driver
+        jdbc-url: jdbc:postgresql://localhost:5432/hkd_account_3
+        username: hkd_admin
+        password: hkd_dev_password_2024
+        hikari:
+          minimum-idle: 5
+          maximum-pool-size: 20
+
+    # 分片规则配置
+    rules:
+      sharding:
+        # 分片算法
+        sharding-algorithms:
+          # 分库算法：user_id % 4
+          database-mod:
+            type: MOD
+            props:
+              sharding-count: 4
+
+        # 表分片规则
+        tables:
+          # accounts表配置（仅分库）
+          accounts:
+            actual-data-nodes: ds$->{0..3}.accounts
+            database-strategy:
+              standard:
+                sharding-column: user_id
+                sharding-algorithm-name: database-mod
+
+          # account_transactions表配置（分库，不分表）
+          # 注意：实际生产环境建议按月分表
+          account_transactions:
+            actual-data-nodes: ds$->{0..3}.account_transactions
+            database-strategy:
+              standard:
+                sharding-column: user_id
+                sharding-algorithm-name: database-mod
+
+          # journal_entries表配置（分库）
+          journal_entries:
+            actual-data-nodes: ds$->{0..3}.journal_entries
+            database-strategy:
+              standard:
+                sharding-column: user_id
+                sharding-algorithm-name: database-mod
+
+          # account_snapshots表配置（分库）
+          account_snapshots:
+            actual-data-nodes: ds$->{0..3}.account_snapshots
+            database-strategy:
+              standard:
+                sharding-column: user_id
+                sharding-algorithm-name: database-mod
+
+        # 分布式序列配置（雪花算法）
+        key-generators:
+          snowflake:
+            type: SNOWFLAKE
+            props:
+              worker-id: 1
+
+    # 属性配置
+    props:
+      # 打印SQL
+      sql-show: true
+      # 查询超时时间
+      query-timeout: 30
+      # 执行器大小
+      executor-size: 16
+
+# MyBatis Plus配置
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      # 使用ShardingSphere的雪花算法
+      id-type: assign_id

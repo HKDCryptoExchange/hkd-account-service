@@ -307,20 +307,135 @@ GET /api/v1/accounts/transaction/{transactionId}/verify
 
 ## 已完成功能
 
-- ✅ REST API Controller实现
-- ✅ 余额查询缓存优化（Caffeine + Redis二级缓存）
-- ✅ 账户快照定时任务（每日凌晨2点）
-- ✅ 单元测试（JUnit 5 + Mockito）
-- ✅ 全局异常处理和参数校验
-- ✅ 复式记账核心服务
+### 核心功能
+- ✅ **复式记账核心服务**（DoubleEntryService）
+- ✅ **REST API Controller**（9个端点）
+- ✅ **余额查询缓存优化**（Caffeine + Redis二级缓存）
+- ✅ **账户快照定时任务**（每日凌晨2点）
+- ✅ **全局异常处理和参数校验**
+- ✅ **Swagger/OpenAPI文档**（访问：http://localhost:8002/swagger-ui.html）
 
-## 后续任务
+### 测试
+- ✅ **单元测试**（JUnit 5 + Mockito，15个测试用例）
+- ✅ **集成测试**（Testcontainers，7个测试场景）
+- ✅ **性能测试配置**（JMeter，数据准备脚本）
 
-- [ ] 集成测试（Testcontainers）
-- [ ] 分库分表ShardingSphere配置
-- [ ] 性能压测和优化
-- [ ] Swagger/OpenAPI文档
-- [ ] Docker镜像构建
+### 部署
+- ✅ **Docker镜像构建**（多阶段构建，优化镜像大小）
+- ✅ **Docker Compose配置**（PostgreSQL + Redis + Service）
+- ✅ **健康检查和监控**（Actuator端点）
+
+### 架构
+- ✅ **分库分表配置**（ShardingSphere，user_id % 4）
+- ✅ **分布式锁**（Redisson）
+- ✅ **乐观锁**（version字段）
+- ✅ **幂等性保证**（business_id唯一索引）
+
+## 项目文件统计
+
+| 类型 | 数量 | 说明 |
+|------|------|------|
+| **Java文件** | 40+ | 包含实体、服务、控制器、测试 |
+| **配置文件** | 8 | application.yml、Dockerfile等 |
+| **SQL脚本** | 1 | Flyway迁移脚本（275行）|
+| **测试用例** | 22 | 单元测试 + 集成测试 |
+| **Maven模块** | 3 | api + dao + service |
+| **REST API端点** | 9 | 余额查询、冻结/解冻、交易记录 |
+
+## 快速启动
+
+### 方式1：Docker Compose（推荐）
+
+```bash
+# 启动所有服务
+docker-compose up -d
+
+# 查看日志
+docker-compose logs -f account-service
+
+# 访问服务
+open http://localhost:8002/swagger-ui.html
+
+# 停止服务
+docker-compose down
+```
+
+### 方式2：本地开发
+
+```bash
+# 1. 启动PostgreSQL和Redis
+docker run -d -p 5432:5432 -e POSTGRES_DB=hkd_account postgres:16
+docker run -d -p 6379:6379 redis:7.2
+
+# 2. 构建项目
+mvn clean install
+
+# 3. 运行服务
+cd hkd-account-service
+mvn spring-boot:run
+
+# 4. 访问Swagger文档
+open http://localhost:8002/swagger-ui.html
+```
+
+## 测试
+
+### 单元测试
+
+```bash
+# 运行所有测试
+mvn test
+
+# 运行指定测试
+mvn test -Dtest=DoubleEntryServiceTest
+```
+
+### 集成测试
+
+```bash
+# 运行集成测试（需要Docker环境）
+mvn verify
+
+# Testcontainers会自动启动PostgreSQL和Redis容器
+```
+
+### 性能测试
+
+```bash
+# 准备测试数据
+cd performance-test
+./prepare-test-data.sh
+
+# 运行JMeter压测
+jmeter -n -t balance-query-test.jmx -l results/results.jtl -e -o results/report
+
+# 查看报告
+open results/report/index.html
+```
+
+## 分库分表
+
+详细配置请查看：`sharding-config/README.md`
+
+**分库策略**：
+- 分库字段：`user_id`
+- 分库算法：`user_id % 4`
+- 数据库数量：4个（hkd_account_0 ~ hkd_account_3）
+
+**分表策略**：
+- `account_transactions`：按月分表
+- `journal_entries`：按月分表
+- `account_snapshots`：按月分表
+
+## API文档
+
+访问 Swagger UI：http://localhost:8002/swagger-ui.html
+
+主要API端点：
+- `GET /api/v1/accounts/balance` - 查询余额
+- `POST /api/v1/accounts/freeze` - 冻结资金
+- `POST /api/v1/accounts/unfreeze` - 解冻资金
+- `GET /api/v1/accounts/transactions` - 查询交易记录
 
 ## 联系方式
 

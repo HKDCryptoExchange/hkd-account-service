@@ -1,0 +1,55 @@
+# ============================================================
+# Docker ignore文件
+# 排除不需要复制到镜像的文件
+# ============================================================
+
+# Maven构建目录
+**/target/
+**/dependency-reduced-pom.xml
+
+# IDE配置
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# 日志
+*.log
+logs/
+
+# 测试
+**/test-output/
+
+# 临时文件
+*.tmp
+*.bak
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 文档
+README.md
+*.md
+docs/
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+Jenkinsfile
