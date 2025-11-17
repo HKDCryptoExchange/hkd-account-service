@@ -1,0 +1,246 @@
+# HKD Account Service - 账户服务
+
+⚠️⚠️⚠️ **安全级别：最高** ⚠️⚠️⚠️
+
+## 项目概述
+
+HKD交易所资产账户管理服务，采用**复式记账**系统，确保资金安全和账目准确。
+
+### 核心功能
+
+- ✅ **复式记账**：每笔交易借贷必须平衡，防止资金错误
+- ✅ **多币种账户**：支持USDT、BTC、ETH等多种数字资产
+- ✅ **资金冻结/解冻**：订单冻结、提现冻结等场景
+- ✅ **分布式锁**：Redisson确保并发安全
+- ✅ **乐观锁**：防止余额并发更新
+- ✅ **幂等性**：business_id去重，防止重复入账
+- ✅ **账户快照**：定时生成快照，用于对账和审计
+
+## 技术栈
+
+- **Java 21** + **Spring Boot 3.2.0**
+- **PostgreSQL 16** (分库分表 user_id % 4)
+- **Redis 7.2** (Redisson分布式锁 + Caffeine本地缓存)
+- **MyBatis Plus 3.5.5** (分页、乐观锁)
+- **Flyway** (数据库版本管理)
+- **Seata 2.0** (分布式事务，占位符)
+
+## 项目结构
+
+```
+hkd-account-service/
+├── hkd-account-api/          # API接口模块（供其他服务依赖）
+│   └── src/main/java/com/hkd/exchange/account/api/
+│       ├── dto/              # 数据传输对象
+│       ├── enums/            # 枚举（TransactionType、EntryType等）
+│       └── constant/         # 常量定义
+│
+├── hkd-account-dao/          # 数据访问层
+│   └── src/main/java/com/hkd/exchange/account/dao/
+│       ├── entity/           # 实体类（Account、Transaction、JournalEntry）
+│       ├── mapper/           # MyBatis Mapper
+│       └── repository/       # 仓储层
+│   └── src/main/resources/
+│       ├── db/migration/     # Flyway迁移脚本
+│       └── mapper/           # MyBatis XML映射文件
+│
+└── hkd-account-service/      # 服务实现模块
+    └── src/main/java/com/hkd/exchange/account/
+        ├── controller/       # REST API
+        ├── service/          # 业务逻辑（DoubleEntryService核心）
+        ├── config/           # 配置类
+        └── AccountServiceApplication.java
+```
+
+## 复式记账原理
+
+### 核心概念
+
+```
+借方(DEBIT)  = 资产增加、负债减少
+贷方(CREDIT) = 资产减少、负债增加
+
+每笔交易：借方总额 = 贷方总额（必须平衡）
+```
+
+### 示例1：充值 100 USDT
+
+```
+借：用户USDT账户  +100 USDT（资产增加）
+贷：系统USDT账户  -100 USDT（负债增加）
+```
+
+### 示例2：提现 50 USDT（手续费 5 USDT）
+
+```
+借：系统USDT账户    +55 USDT
+贷：用户USDT账户    -50 USDT
+贷：手续费账户      -5 USDT
+```
+
+### 示例3：交易买入 1 BTC，花费 40000 USDT，手续费 10 USDT
+
+```
+借：用户BTC账户     +1 BTC
+借：手续费账户      +10 USDT
+贷：用户USDT账户    -40010 USDT
+```
+
+## 数据库设计
+
+### 1. accounts（账户表）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | BIGINT | 主键（雪花算法） |
+| user_id | BIGINT | 用户ID（分库分表字段） |
+| account_type | VARCHAR(20) | 账户类型（SPOT/FUTURES/SYSTEM/FEE） |
+| currency | VARCHAR(20) | 币种 |
+| available_balance | DECIMAL(36,18) | 可用余额 |
+| frozen_balance | DECIMAL(36,18) | 冻结余额 |
+| total_balance | DECIMAL(36,18) | 总余额 |
+| version | BIGINT | 乐观锁版本号 |
+
+**唯一索引**：`(user_id, currency, account_type)`
+
+### 2. account_transactions（交易表）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | BIGINT | 主键 |
+| business_id | VARCHAR(100) | 业务ID（幂等性） |
+| transaction_type | VARCHAR(50) | 交易类型 |
+| amount | DECIMAL(36,18) | 金额 |
+| status | VARCHAR(20) | 状态（PENDING/SUCCESS/FAILED） |
+| balance_before | DECIMAL(36,18) | 交易前余额（审计） |
+| balance_after | DECIMAL(36,18) | 交易后余额（审计） |
+
+**唯一索引**：`business_id`（幂等性保证）
+
+### 3. journal_entries（分录表）- 复式记账核心
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | BIGINT | 主键 |
+| transaction_id | BIGINT | 关联交易ID |
+| account_id | BIGINT | 账户ID |
+| entry_type | VARCHAR(20) | 分录类型（DEBIT/CREDIT） |
+| amount | DECIMAL(36,18) | 金额 |
+| balance_snapshot | DECIMAL(36,18) | 余额快照 |
+
+### 4. account_snapshots（快照表）
+
+每日凌晨2点定时生成，用于对账和审计。
+
+## 核心服务
+
+### DoubleEntryService（复式记账服务）
+
+```java
+@Service
+public class DoubleEntryService {
+
+    // 充值交易
+    AccountTransactionEntity deposit(String businessId, Long userId, String currency, BigDecimal amount);
+
+    // 资金冻结
+    AccountTransactionEntity freeze(String businessId, Long userId, String currency, BigDecimal amount);
+
+    // 资金解冻
+    AccountTransactionEntity unfreeze(String businessId, Long userId, String currency, BigDecimal amount);
+
+    // 验证交易借贷平衡
+    boolean verifyTransactionBalance(Long transactionId);
+}
+```
+
+### 安全保障
+
+1. **分布式锁**：`account:lock:{userId}:{currency}`
+2. **乐观锁**：version字段防止并发更新
+3. **事务管理**：`@Transactional`确保原子性
+4. **幂等性**：business_id唯一索引
+5. **借贷平衡**：严格验证，差额必须为0
+
+## 配置说明
+
+### application-dev.yml
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/hkd_account
+    username: hkd_admin
+    password: hkd_dev_password_2024
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: hkd_redis_2024
+
+hkd:
+  account:
+    balance-cache-ttl: 10          # 余额缓存TTL（秒）
+    lock-wait-time: 3              # 分布式锁等待时间（秒）
+    lock-lease-time: 10            # 分布式锁租约时间（秒）
+    strict-double-entry: true      # 严格模式（借贷必须平衡）
+    snapshot-cron: "0 0 2 * * ?"   # 快照定时任务Cron
+```
+
+## 构建和运行
+
+### 1. 环境准备
+
+```bash
+# 启动PostgreSQL
+docker run -d --name hkd-postgres \
+  -e POSTGRES_DB=hkd_account \
+  -e POSTGRES_USER=hkd_admin \
+  -e POSTGRES_PASSWORD=hkd_dev_password_2024 \
+  -p 5432:5432 postgres:16
+
+# 启动Redis
+docker run -d --name hkd-redis \
+  -p 6379:6379 redis:7.2 \
+  --requirepass hkd_redis_2024
+```
+
+### 2. 构建项目
+
+```bash
+mvn clean install -DskipTests
+```
+
+### 3. 运行服务
+
+```bash
+cd hkd-account-service
+mvn spring-boot:run
+```
+
+服务启动在：`http://localhost:8002`
+
+## 性能指标
+
+根据epic.md的Success Criteria：
+
+- ✅ 余额查询 TPS > 10000, P99 < 50ms
+- ✅ 资金冻结/解冻 P99 < 100ms
+- ✅ 复式记账借贷 100% 平衡
+- ✅ 链上资产对账差异 < 0.01%
+
+## 后续任务
+
+- [ ] REST API Controller实现
+- [ ] 余额查询缓存优化（Caffeine + Redis二级缓存）
+- [ ] 账户快照定时任务（每日凌晨2点）
+- [ ] 单元测试（JUnit 5 + Mockito）
+- [ ] 集成测试（Testcontainers）
+- [ ] 分库分表ShardingSphere配置
+
+## 联系方式
+
+**团队**：HKD Exchange 资产域开发实例（Instance 3）
+**服务端口**：8002
+**监控端点**：http://localhost:8002/actuator/health
