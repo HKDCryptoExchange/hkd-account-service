@@ -230,14 +230,97 @@ mvn spring-boot:run
 - ✅ 复式记账借贷 100% 平衡
 - ✅ 链上资产对账差异 < 0.01%
 
+## REST API文档
+
+### 余额查询API
+
+**查询单个币种余额**
+```
+GET /api/v1/accounts/balance?userId={userId}&currency={currency}
+```
+
+**查询所有余额**
+```
+GET /api/v1/accounts/balances?userId={userId}
+```
+
+### 资金操作API
+
+**冻结资金**
+```
+POST /api/v1/accounts/freeze
+Content-Type: application/json
+
+{
+  "businessId": "freeze_order_12345",
+  "userId": 1001,
+  "currency": "USDT",
+  "amount": "100.00",
+  "remark": "订单冻结"
+}
+```
+
+**解冻资金**
+```
+POST /api/v1/accounts/unfreeze
+Content-Type: application/json
+
+{
+  "businessId": "unfreeze_order_12345",
+  "userId": 1001,
+  "currency": "USDT",
+  "amount": "100.00",
+  "remark": "订单取消"
+}
+```
+
+### 交易记录API
+
+**查询交易记录**
+```
+GET /api/v1/accounts/transactions?userId={userId}&pageNum=1&pageSize=20
+```
+
+**验证交易借贷平衡**
+```
+GET /api/v1/accounts/transaction/{transactionId}/verify
+```
+
+## 性能优化
+
+### 二级缓存架构
+
+```
+用户请求 → Caffeine本地缓存(L1, TTL 10s)
+            ↓ 未命中
+         Redis缓存(L2, TTL 30s)
+            ↓ 未命中
+         PostgreSQL数据库
+            ↓
+         回写缓存(L1 + L2)
+```
+
+### 定时任务
+
+- **账户快照生成**：每日凌晨2点
+- **未对账快照检查**：每小时
+
+## 已完成功能
+
+- ✅ REST API Controller实现
+- ✅ 余额查询缓存优化（Caffeine + Redis二级缓存）
+- ✅ 账户快照定时任务（每日凌晨2点）
+- ✅ 单元测试（JUnit 5 + Mockito）
+- ✅ 全局异常处理和参数校验
+- ✅ 复式记账核心服务
+
 ## 后续任务
 
-- [ ] REST API Controller实现
-- [ ] 余额查询缓存优化（Caffeine + Redis二级缓存）
-- [ ] 账户快照定时任务（每日凌晨2点）
-- [ ] 单元测试（JUnit 5 + Mockito）
 - [ ] 集成测试（Testcontainers）
 - [ ] 分库分表ShardingSphere配置
+- [ ] 性能压测和优化
+- [ ] Swagger/OpenAPI文档
+- [ ] Docker镜像构建
 
 ## 联系方式
 
